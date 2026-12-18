@@ -10,6 +10,8 @@ import { isChatFile, scrollDocument, extractMessageIdFromSource, parseMessages, 
 import { Reaction, ReactionChange, REACTIONS_KEY, readReactions, addReaction, removeReaction, serializeReactions } from "./reactions";
 import { EmojiPicker, openEmojiPicker } from "./emoji-picker";
 import { ConfirmModal } from "./modals"
+import { LinkPreviews } from "./link-preview";
+import { registerLinkPreviewCommands } from "./link-preview/commands";
 
 const NEW_CHAT_NOTE_NAME = "Untitled chat";
 
@@ -70,6 +72,9 @@ export default class ChatNotesPlugin extends Plugin {
 	// the file the search bar is mounted for - not currentFile, since the search button of a
 	// background pane opens it there
 	private searchFile: TFile | null = null;
+
+	// preview cards under links, drawn at render time (see link-preview/index.ts)
+	linkPreviews = new LinkPreviews(this);
 
 	// collapses filtered-out messages in Live Preview (see filter-extension.ts)
 	private filterExtension = createFilterExtension(file => this.getMessageFilter(file));
@@ -265,6 +270,8 @@ export default class ChatNotesPlugin extends Plugin {
 			},
 		});
 
+		registerLinkPreviewCommands(this);
+
 		this.addSettingTab(new ChatNotesSettingTab(this.app, this));
 
 		// on CLICK ANYWHERE: close the open message action menu
@@ -444,6 +451,7 @@ export default class ChatNotesPlugin extends Plugin {
 					ctx.sourcePath,
 					renderChild
 				);
+				this.linkPreviews.decorate(content, msg.content, renderChild);
 				el.classList.remove("chat-block-reserved");
 
 			}
@@ -468,6 +476,7 @@ export default class ChatNotesPlugin extends Plugin {
 		this.searchBar?.container.parentElement?.classList.remove("chat-search-open");
 		this.searchBar?.container.remove();
 		this.chatRows.clear();
+		this.linkPreviews.unload();
 
 		for (const id of this.timeouts) window.clearTimeout(id);
 		this.timeouts.clear();
@@ -1545,6 +1554,7 @@ export default class ChatNotesPlugin extends Plugin {
 		await this.saveData(this.settings);
 
 		this.updateRibbonIcon();
+		this.linkPreviews.repaintAll();
 
 		const openFiles = new Set<TFile>();
 		this.forEachMarkdownView(view => {

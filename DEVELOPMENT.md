@@ -69,6 +69,7 @@ destructive, not the ones whose bugs are visible on screen.
 | `tests/renumber.test.ts` | `renumberMessageIds` — the 1..N rewrite, `reply_to` remapping, duplicates |
 | `tests/reactions.test.ts` | Reaction parsing/serialising, add/remove, `setHeaderField` |
 | `tests/search.test.ts` | `parseSearchQuery` / `messageMatches` (text and `key:value` filters), the date parsing, the field's suggestions |
+| `tests/link-preview.test.ts` | `findPreviewUrls` (which links get a preview), the preview cache index and image file names |
 | `tests/fixtures.ts` | `block()` / `note()` builders for chat-note text |
 
 Two things to know before adding to them:
@@ -100,6 +101,7 @@ Two things to know before adding to them:
 | `search-bar.ts` | The search bar: field, filter suggestions popover, match count, debounce, keymap scope |
 | `filter-extension.ts` | CodeMirror field that collapses filtered-out messages in Live Preview |
 | `sticky.ts` | Manual `position: sticky` for gutter elements (see quirks) |
+| `link-preview/` | Link preview cards: which URLs get one (`urls.ts`, pure), the title/image fetcher (`fetch.ts`), the cache in `.chat-notes/link-previews` (`cache.ts`, format in `cache-index.ts`, pure), the card DOM (`card.ts`), painting cards into rendered rows (`index.ts`), and their commands |
 | `modals.ts` | Delete-confirmation modal |
 | `styles.css` | All styling; consumes the `--settings-*` custom properties set from `main.ts` |
 | `tests/` | Vitest coverage of the file-format layer (see [Tests](#tests)) |
@@ -620,6 +622,16 @@ old gutter. It can't move to the container the way the two bubble colours did �
 compare a row to a file-level name — so `onYAMLChange` compares the *resolved* owner across
 `updateFileConfig` and calls `scheduleRefresh` when it moved. Affordable because the owner is
 normally set once per note; do not reach for this for anything that changes more often.
+
+**Link previews never touch the note.** The cards are painted onto the rendered body after
+`MarkdownRenderer.render` (`LinkPreviews.decorate`), from a cache in the hidden vault folder
+`.chat-notes/link-previews` (an `index.json` plus one image per URL). Dot-folders aren't indexed,
+so the cache goes through `vault.adapter`, not the Vault API. Each rendered body with links is
+kept as a slot until its render child unloads; a preview that lands later (send, command,
+auto-fetch) repaints the slots showing that URL. `paint` is idempotent and synchronous after the
+cache load, so repaints can't stack cards. A paragraph made only of previewed links is hidden
+with a class, not removed, so switching previews off brings it back. A URL that already has a
+Link Embed ```` ```embed ```` block in the message is skipped, so it doesn't get two cards.
 
 ## Adding a setting
 

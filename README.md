@@ -16,8 +16,7 @@ Why use this plugin?
 
 **From Obsidian**
 
-1. Open **Settings → Community plugins**, turn off **Restricted mode** if it is on, and select **Browse**.
-2. Search for **Chat Notes**, select **Install**, then **Enable**.
+Open **Settings → Community plugins → Browse**, search for **Chat Notes**, select **Install**, then **Enable**.
 
 Or install it from the [Community Directory page](https://community.obsidian.md/plugins/chat-notes).
 
@@ -30,7 +29,7 @@ Or install it from the [Community Directory page](https://community.obsidian.md/
 
 ## Creating a chat note
 
-Run the **Create new chat note** command, or click the ribbon icon.
+Run the **Create new chat note** command, or click the ribbon icon (it's a message bubble with a plus symbol in it, at the left side).
 
 To turn an existing note into a chat note, add this to its frontmatter (section at the very top of the file):
 
@@ -53,6 +52,26 @@ Messages are written and render as Markdown (code blocks included).
 > inside a message would close it early and break the note. Runs of four or more backticks are
 > therefore shortened to three when you send or save a message. Regular ``` code blocks work as
 > usual.
+
+### Link previews
+
+Turn on **Settings → Chat Notes → Show link previews** to get a preview card with the page's
+title, image and site under links in messages, like in a messenger. Select the card to open the
+link, or the copy button to copy it. If a link is on its own line, only the card is shown.
+
+- A link you send from the chat input gets its card right away. The message is sent first,
+  and the card appears once the page has loaded.
+- For older messages, archives and imports, run **Fetch link previews in current chat note**.
+  Or turn on **Fetch link previews automatically** to fetch missing previews as messages are
+  shown.
+- Your notes are never changed: the link stays an ordinary link in the file, and the card is
+  only drawn on top. Turn the setting off and everything looks as before.
+- Each page is loaded once. Its title and image are stored in the hidden `.chat-notes` folder
+  of your vault, so a preview keeps showing even when the page is gone. Obsidian Sync skips
+  hidden folders, so each device fetches its own previews. **Clear link preview cache** deletes
+  them.
+- Links in code, markdown links (`[label](url)`) and links written as `<https://…>` get no
+  card. Up to 5 cards per message.
 
 ## Reactions
 
@@ -136,8 +155,12 @@ You can use these to speed up your workflow by setting a hotkey for them:
 | Search messages |
 | Add override properties |
 | Recalculate message ids |
+| Fetch link previews in current chat note |
+| Clear link preview cache |
 
-Every command except **Create new chat note** is only available inside a chat note.
+Every command except **Create new chat note** and **Clear link preview cache** is only available
+inside a chat note. **Fetch link previews in current chat note** also needs
+[link previews](#link-previews) turned on.
 No default hotkeys are set, you can assign your own under **Settings → Hotkeys**.
 Having shortcuts to move the cursor into the input field or scroll to top/bottom 
 makes it much faster working with chat files.
@@ -220,11 +243,15 @@ Out-of-range numbers are clamped: `msgCornerRadius: 999` gives 50.
 These have no per-note override and always apply everywhere:
 
 - Show ribbon icon
+- Show link previews
+- Fetch link previews automatically
 - Input field width offset
 - Max input field height
 
 ## Privacy
 This plugin works **only locally inside your vault** and only imitates messenger behavior. It does not collect, share or upload any data. There is no functionality to actually send any messages to other devices, users or similar.
+
+**Network use:** the one exception is [link previews](#link-previews), which are off by default. When they are on, Chat Notes loads a linked page once to read its title and preview image. The request goes only to the linked site; no other service is involved and nothing from your vault is sent. The result is stored inside your vault, in the hidden `.chat-notes` folder.
 
 ## Development
 See [DEVELOPMENT.md](DEVELOPMENT.md) for the architecture, the message file format, and non-obvious parts of the implementation.

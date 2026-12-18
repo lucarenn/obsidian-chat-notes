@@ -1,9 +1,10 @@
 import { MarkdownRenderer, MarkdownRenderChild, MarkdownPostProcessorContext, setIcon, Notice, TFile, MarkdownView, Scope } from "obsidian";
 import { ConfirmDeleteModal } from "./modals";
 import { MessageEntry, CreateHTMLParams, CreateMenuParams } from "./types";
-import { scrollDocument, isValidTimestamp, clampBackticks, TIMESTAMP_PLACEHOLDER } from "./util";
+import { scrollDocument, isValidTimestamp, clampBackticks, copyText, TIMESTAMP_PLACEHOLDER } from "./util";
 import { computeStickyOffset, registerSticky, DEFAULT_TOP_INSET, StickyInsets } from "./sticky";
 import { Reaction, readReactions } from "./reactions";
+import { findPreviewUrls } from "./link-preview/urls";
 import type ChatNotesPlugin from "./main";
 
 
@@ -210,6 +211,9 @@ export function createChatInput(plugin: ChatNotesPlugin) {
 			author: authorInput.value.trim() || undefined,
 			timestamp: timeInput.value.trim() || undefined
 		});
+
+		// in the background: the message is already written and never waits on the network
+		void fetchSentPreviews(plugin, file, value);
 
 		textarea.value = "";
 		plugin.getChatNote(file).inputCache = "";
@@ -952,6 +956,7 @@ function createMessageActionsMenu({
 						filePath,
 						renderChild
 					);
+					plugin.linkPreviews.decorate(content, newContent, renderChild);
 
 					plugin.clearActiveEditor({ container: editorWrapper });
 				})();
@@ -967,18 +972,20 @@ function createMessageActionsMenu({
 	};
 }
 
-// the clipboard can refuse, e.g. while Obsidian isn't focused - reported, never left silent
-async function copyText(text: string, noticeText: string): Promise<boolean> {
-	try {
-		await navigator.clipboard.writeText(text);
-	} catch (err) {
-		console.error("Failed to copy to the clipboard", err);
-		new Notice("Could not copy");
-		return false;
-	}
+/* The previews for the links in a message just sent. Its row is already on screen, so the
+   cards are painted in as they arrive; the chat then follows the grown last message the way
+   the send itself did. */
+async function fetchSentPreviews(plugin: ChatNotesPlugin, file: TFile, value: string) {
+	if (!plugin.settings.showLinkPreviews) return;
+	const urls = findPreviewUrls(value);
+	if (urls.length === 0) return;
 
-	new Notice(noticeText);
-	return true;
+	try {
+		const added = await plugin.linkPreviews.fetch(urls);
+		if (added > 0 && plugin.getConfigCache(file).scrollOnSend) plugin.scrollToBottomAfterSend(file);
+	} catch (error) {
+		console.error("Chat Notes: fetching link previews failed", error);
+	}
 }
 
 function createMessageHeader(authorText: string, timestampText: string, menu: HTMLDivElement): HTMLDivElement {

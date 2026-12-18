@@ -45,6 +45,8 @@ export interface ChatNotesPluginSettings extends ChatConfig {
 	inputWidthOffset: number;
 	defaultAuthorMode: DefaultAuthorMode;
 	showRibbonIcon: boolean;
+	showLinkPreviews: boolean;
+	autoFetchLinkPreviews: boolean;
 	// specify the variables that should appear in global settings
 }
 
@@ -70,6 +72,9 @@ export const DEFAULT_SETTINGS: ChatNotesPluginSettings = {
 	inputWidthOffset: 0,
 	defaultAuthorMode: "owner",
 	showRibbonIcon: true,
+	// off by default: both load linked pages from the internet
+	showLinkPreviews: false,
+	autoFetchLinkPreviews: false,
 	// add default values here
 };
 
@@ -173,6 +178,16 @@ export class ChatNotesSettingTab extends PluginSettingTab {
 				name: "Show ribbon icon",
 				desc: "Show a button in the left ribbon for creating a new chat note; the command itself stays available from the command palette either way, and can be given a hotkey there.",
 				control: { type: "toggle", key: "showRibbonIcon" },
+			},
+			{
+				name: "Show link previews",
+				desc: "Show a card with title and image under links in messages. Links sent from the chat input get one right away; for older messages, run 'Fetch link previews in current chat note'. Each page is loaded once and its preview stored in the hidden .chat-notes folder of your vault, which Obsidian Sync skips. Your notes are never changed.",
+				control: { type: "toggle", key: "showLinkPreviews" },
+			},
+			{
+				name: "Fetch link previews automatically",
+				desc: "Also fetch missing previews whenever a message with links is shown, so older chats fill in by themselves. This can load many pages when you scroll through a large chat. Needs 'Show link previews'.",
+				control: { type: "toggle", key: "autoFetchLinkPreviews" },
 			},
 			{
 				name: "Input field width offset",

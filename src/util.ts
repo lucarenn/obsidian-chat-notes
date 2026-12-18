@@ -1,4 +1,4 @@
-import { MarkdownView, App, TFile, TAbstractFile } from "obsidian";
+import { MarkdownView, App, TFile, TAbstractFile, Notice } from "obsidian";
 import { Message, MessageEntry, MessageBlock } from "./types";
 
 
@@ -546,4 +546,18 @@ export function collectMessageRows(app: App, file: TFile): Map<string, HTMLEleme
 	}
 
 	return Array.from(byScroller.values());
+}
+
+// the clipboard can refuse, e.g. while Obsidian isn't focused - reported, never left silent
+export async function copyText(text: string, noticeText: string): Promise<boolean> {
+	try {
+		await navigator.clipboard.writeText(text);
+	} catch (err) {
+		console.error("Failed to copy to the clipboard", err);
+		new Notice("Could not copy");
+		return false;
+	}
+
+	new Notice(noticeText);
+	return true;
 }
