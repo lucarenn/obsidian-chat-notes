@@ -101,7 +101,7 @@ Two things to know before adding to them:
 | `search-bar.ts` | The search bar: field, filter suggestions popover, match count, debounce, keymap scope |
 | `filter-extension.ts` | CodeMirror field that collapses filtered-out messages in Live Preview |
 | `sticky.ts` | Manual `position: sticky` for gutter elements (see quirks) |
-| `link-preview/` | Link preview cards: which URLs get one (`urls.ts`, pure), the title/image fetcher (`fetch.ts`), the cache in `.chat-notes/link-previews` (`cache.ts`, format in `cache-index.ts`, pure), the card DOM (`card.ts`), painting cards into rendered rows (`index.ts`), and their commands |
+| `link-preview/` | Link preview cards: which URLs get one (`urls.ts`, pure), the title/image fetcher (`fetch.ts`), the cache in `.chat-notes/link-previews` (`cache.ts`, format in `cache-index.ts`, pure; images downscaled by `shrink.ts`), the card DOM (`card.ts`), painting cards into rendered rows (`index.ts`), and their commands |
 | `modals.ts` | Delete-confirmation modal |
 | `styles.css` | All styling; consumes the `--settings-*` custom properties set from `main.ts` |
 | `tests/` | Vitest coverage of the file-format layer (see [Tests](#tests)) |
@@ -339,8 +339,10 @@ since the new widget starts out empty and everything below it moves up before th
 runs, so `reserveBlock` also keeps the old height on the new block (`min-height` via
 `.chat-block-reserved`) until the processor has rendered it. It carries the old row's hover
 too (`is-hover-carried`): the new row isn't `:hover` until the pointer moves, which briefly
-swapped the author badge back over the reply button. Reading View never sees this
-because it has no editor and takes the `vault.process` branch.
+swapped the author badge back over the reply button. The height alone still let the bubble show
+half-built while its body rendered, so the old row, detached but intact, is put back as a
+stand-in and swapped for the new one once that has rendered. Reading View takes the
+`vault.process` branch, which has no scroll to hold but reserves the block the same way.
 
 **An unknown message id is not an error.** `source` *is* the block, so a message the model
 hasn't seen — typed by hand, pasted, or appended a moment ago — is parsed straight from it.
@@ -632,6 +634,10 @@ auto-fetch) repaints the slots showing that URL. `paint` is idempotent and synch
 cache load, so repaints can't stack cards. A paragraph made only of previewed links is hidden
 with a class, not removed, so switching previews off brings it back. A URL that already has a
 Link Embed ```` ```embed ```` block in the message is skipped, so it doesn't get two cards.
+Message bodies go through `LinkPreviews.renderBody`: a body that will get a card is rendered off
+the page and moved in with its cards, so the bare link never shows first. Card images carry their
+stored size, so the card has its height before the image loads, and are stored at most 900px on
+their longer side (`shrink.ts`), so they decode within a re-render.
 
 ## Adding a setting
 

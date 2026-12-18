@@ -1112,6 +1112,8 @@
 .message-content .chat-link-preview-image {
     display: block;
     width: 100%;
+    /* the width/height attributes only give the aspect ratio (see card.ts) */
+    height: auto;
     /* a 16:9 still at the card's full width, so YouTube previews aren't cropped */
     max-height: 253px;
     object-fit: cover;

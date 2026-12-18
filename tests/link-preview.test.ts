@@ -64,7 +64,7 @@ describe("findPreviewUrls", () => {
 
 describe("preview cache index", () => {
 	const entries = new Map<string, PreviewEntry>([
-		["https://a.com", { title: "A", site: "a.com", image: "0123abcd.png", fetched: 1 }],
+		["https://a.com", { title: "A", site: "a.com", image: "0123abcd.png", width: 640, height: 360, fetched: 1 }],
 		["https://b.com", { title: "", site: "", fetched: 2, failed: true }],
 	]);
 
@@ -88,6 +88,16 @@ describe("preview cache index", () => {
 			},
 		});
 		expect(Array.from(parseIndex(text).keys())).toEqual(["https://ok.com"]);
+	});
+
+	it("drops an image size that isn't two positive numbers", () => {
+		const text = JSON.stringify({
+			version: 1,
+			entries: { "https://a.com": { title: "A", site: "a", fetched: 1, width: 640, height: 0 } },
+		});
+		const entry = parseIndex(text).get("https://a.com");
+		expect(entry?.width).toBeUndefined();
+		expect(entry?.height).toBeUndefined();
 	});
 
 	it("never lets an image name point outside the cache folder", () => {

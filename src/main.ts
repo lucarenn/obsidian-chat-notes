@@ -1,4 +1,4 @@
-import { Plugin, MarkdownRenderer, MarkdownRenderChild, TFile, MarkdownView, WorkspaceLeaf, TAbstractFile, Notice, normalizePath, setTooltip } from "obsidian";
+import { Plugin, MarkdownRenderChild, TFile, MarkdownView, WorkspaceLeaf, TAbstractFile, Notice, normalizePath, setTooltip } from "obsidian";
 import { Header, Message, ChatNote, ArchiveContext } from "./types";
 import { DEFAULT_SETTINGS, ChatNotesPluginSettings, ChatNotesSettingTab, ChatConfig, getFileOverrides, resolveConfig, OVERRIDE_KEYS } from "./settings";
 import { createElementsHTML, addScrollButtons, createChatInput, addPinButton, addSearchButton, removeChatViewActions, updateReactionBar } from "./ui";
@@ -26,6 +26,14 @@ function renderFallbackBlock(el: HTMLElement, source: string) {
 
 	fallback.appendChild(code);
 	el.appendChild(fallback);
+}
+
+// a block just rewritten, kept so its re-render can hold its place (see reserveBlock)
+interface ReservedBlock {
+	height: number;
+	hovered: boolean;
+	// the replaced row, shown until the new one has rendered
+	row?: HTMLElement;
 }
 
 // how long holdScroll keeps re-applying a scroll position
@@ -92,8 +100,8 @@ export default class ChatNotesPlugin extends Plugin {
 	// the config each embed host was last styled with (see styleEmbedHost)
 	private styledEmbeds = new WeakMap<HTMLElement, ChatConfig>();
 
-	// state of a block just rewritten in the editor, by blockKey (see reserveBlock)
-	private reservedBlocks = new Map<string, { height: number; hovered: boolean }>();
+	// by blockKey (see reserveBlock)
+	private reservedBlocks = new Map<string, ReservedBlock>();
 
 	/* Timers the plugin can take back: Obsidian reclaims none of them, and a callback that lands
 	   after onunload runs against a plugin that is gone. */
@@ -361,6 +369,14 @@ export default class ChatNotesPlugin extends Plugin {
 					el.classList.add("chat-block-reserved");
 				}
 
+				/* The reserved height keeps the messages below in place, but the bubble itself
+				   would still show half-built while its body renders. The row the write
+				   replaced is still intact, only detached, so it stands in until the new one is
+				   complete. Taken once: another pane re-rendering the same block can't share it. */
+				const standIn = reserved?.row && !reserved.row.isConnected ? reserved.row : null;
+				if (reserved) reserved.row = undefined;
+				if (standIn) el.appendChild(standIn);
+
 				const context = await this.getArchiveContext(file);
 				const note = this.getChatNote(file);
 				const config = this.getConfigCache(file);
@@ -393,6 +409,7 @@ export default class ChatNotesPlugin extends Plugin {
 					// a half-typed or malformed block - show it as a plain code block rather
 					// than throwing inside a render callback
 					console.warn("Could not read chat message block", e);
+					standIn?.remove();
 					el.classList.remove("chat-block-reserved");
 					renderFallbackBlock(el, source);
 					return;
@@ -420,7 +437,8 @@ export default class ChatNotesPlugin extends Plugin {
 				// nothing to do for the pinned-only filter here: the row carries data-pinned
 				// and the container carries the filter class, so CSS covers it on mount
 				if (reserved?.hovered) carryHover(row);
-				el.appendChild(row);
+				// with a stand-in, the row goes in once it has rendered (see below)
+				if (!standIn) el.appendChild(row);
 				this.chatRows.set(row, { file, message: msg });
 
 				// not once: Live Preview re-inserts cached rows, which may be the first sign of
@@ -444,15 +462,13 @@ export default class ChatNotesPlugin extends Plugin {
 				// the block is gone for good, so a search can stop tracking its row
 				renderChild.register(() => { this.chatRows.delete(row); });
 
-				await MarkdownRenderer.render(
-					this.app,
-					msg.content,
-					content,
-					ctx.sourcePath,
-					renderChild
-				);
-				this.linkPreviews.decorate(content, msg.content, renderChild);
-				el.classList.remove("chat-block-reserved");
+				// cards included, before the reserved height goes, or they would pop in after it
+				try {
+					await this.linkPreviews.renderBody(msg.content, content, ctx.sourcePath, renderChild);
+				} finally {
+					standIn?.replaceWith(row);
+					el.classList.remove("chat-block-reserved");
+				}
 
 			}
 		);
@@ -1114,7 +1130,7 @@ export default class ChatNotesPlugin extends Plugin {
 		if (!row?.parentElement) return;
 
 		const key = blockKey(file, msgId);
-		const reserved = { height: row.parentElement.offsetHeight, hovered: row.matches(":hover") };
+		const reserved: ReservedBlock = { height: row.parentElement.offsetHeight, hovered: row.matches(":hover"), row };
 		this.reservedBlocks.set(key, reserved);
 
 		// a block the write removed never re-renders to clear it
@@ -1123,7 +1139,7 @@ export default class ChatNotesPlugin extends Plugin {
 		}, SCROLL_HOLD_MS);
 	}
 
-	private getReservedBlock(file: TFile, source: string): { height: number; hovered: boolean } | undefined {
+	private getReservedBlock(file: TFile, source: string): ReservedBlock | undefined {
 		if (this.reservedBlocks.size === 0) return undefined;
 		try {
 			return this.reservedBlocks.get(blockKey(file, extractMessageIdFromSource(source)));
@@ -1981,7 +1997,11 @@ export default class ChatNotesPlugin extends Plugin {
 		} else {
 			/* The whole read-modify-write runs inside process, on the text it hands over. A
 			   vault.read before it would leave a gap: two quick writes (a reaction pill clicked
-			   twice) both read the same text, and the second overwrote the first. */
+			   twice) both read the same text, and the second overwrote the first.
+
+			   Reading View re-renders the block too, so it gets the same reservation and
+			   stand-in as the editor branch. */
+			if (view) this.reserveBlock(view, file, msgId);
 			await this.app.vault.process(file, (data) => {
 				const result = rewrite(data);
 				found = result !== null;

@@ -7,6 +7,9 @@ export interface PreviewEntry {
 	site: string;
 	// file name inside the cache folder; absent when the page had no usable image
 	image?: string;
+	// the stored image's pixel size, so a card can be laid out before the image has loaded
+	width?: number;
+	height?: number;
 	// ms since epoch
 	fetched: number;
 	// the page couldn't be loaded or had nothing to show: kept so it isn't refetched on every
@@ -31,12 +34,16 @@ export function parseIndex(text: string): Map<string, PreviewEntry> {
 
 	for (const [url, raw] of Object.entries(data.entries)) {
 		if (!isRecord(raw)) continue;
-		const { title, site, image, fetched, failed } = raw;
+		const { title, site, image, width, height, fetched, failed } = raw;
 		if (typeof title !== "string" || typeof site !== "string" || typeof fetched !== "number") continue;
 
 		const entry: PreviewEntry = { title, site, fetched };
 		// a plain file name only, so an edited index can't point the card outside the folder
 		if (typeof image === "string" && isPlainFileName(image)) entry.image = image;
+		if (isPositive(width) && isPositive(height)) {
+			entry.width = width;
+			entry.height = height;
+		}
 		if (failed === true) entry.failed = true;
 		entries.set(url, entry);
 	}
@@ -83,6 +90,10 @@ function fnv1a(text: string): string {
 
 function isPlainFileName(name: string): boolean {
 	return /^[\w-]+\.[a-z]+$/.test(name);
+}
+
+function isPositive(value: unknown): value is number {
+	return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

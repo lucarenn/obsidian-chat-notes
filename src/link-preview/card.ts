@@ -10,7 +10,12 @@ const WIDE_IMAGE_RATIO = 1.5;
 
 /* The preview card: image, title and site. Selecting it opens the link, the button copies
    it. Clicks stop here so Live Preview doesn't take them as a click into the block's source. */
-export function createPreviewCard(url: string, entry: PreviewEntry, imageSrc: string | null): HTMLElement {
+export function createPreviewCard(
+	url: string,
+	entry: PreviewEntry,
+	imageSrc: string | null,
+	onImageSize: (width: number, height: number) => void
+): HTMLElement {
 	const card = createDiv({ cls: CARD_CLASS });
 
 	const link = card.createEl("a", {
@@ -28,12 +33,26 @@ export function createPreviewCard(url: string, entry: PreviewEntry, imageSrc: st
 		const image = link.createEl("img", { cls: "chat-link-preview-image", attr: { src: imageSrc, alt: "" } });
 		// a cached file that went missing: show the card without it rather than a broken icon
 		image.addEventListener("error", () => image.remove(), { once: true });
+
 		/* Only wide images (video stills, article banners) work as a full-width banner; a
 		   square logo or a portrait photo would be cropped to a strip. Those become a
-		   thumbnail beside the text, uncropped. Decided on load, the cached file is local. */
+		   thumbnail beside the text, uncropped.
+
+		   With a known size, the layout and the image's box are set before it loads, so a
+		   re-render (a reaction, an edit) doesn't collapse the card for a frame. Otherwise
+		   it is decided on load, and the size kept for next time. */
+		const layout = (width: number, height: number) => {
+			card.toggleClass("is-thumbnail", width / height < WIDE_IMAGE_RATIO);
+		};
+		if (entry.width && entry.height) {
+			image.setAttrs({ width: entry.width, height: entry.height });
+			layout(entry.width, entry.height);
+		}
 		image.addEventListener("load", () => {
 			const { naturalWidth: width, naturalHeight: height } = image;
-			if (height > 0 && width / height < WIDE_IMAGE_RATIO) card.addClass("is-thumbnail");
+			if (width <= 0 || height <= 0) return;
+			layout(width, height);
+			onImageSize(width, height);
 		}, { once: true });
 	}
 

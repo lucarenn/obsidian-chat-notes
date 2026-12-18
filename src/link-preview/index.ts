@@ -1,4 +1,4 @@
-import { Component } from "obsidian";
+import { Component, MarkdownRenderer } from "obsidian";
 import type ChatNotesPlugin from "../main";
 import { PreviewCache } from "./cache";
 import { CARD_CLASS, createPreviewCard } from "./card";
@@ -15,6 +15,9 @@ import { findPreviewUrls } from "./urls";
 
 // fetches in flight at once, across all chats
 const MAX_CONCURRENT_FETCHES = 3;
+
+// how long a render waits for its card images before it shows without them
+const MAX_IMAGE_WAIT_MS = 300;
 
 // a paragraph made of nothing but previewed links is hidden, so only the cards show
 const HIDDEN_SOURCE_CLASS = "chat-link-preview-source";
@@ -34,8 +37,21 @@ export class LinkPreviews {
 		return this.plugin.settings.showLinkPreviews;
 	}
 
-	// called with each rendered message body; `owner` is the block's render child
-	decorate(content: HTMLElement, body: string, owner: Component) {
+	/* Renders a message body and its cards. A body that will get a card is rendered off the
+	   page and moved in once done: the renderer paints the text over several frames, and the
+	   cards can only be placed after it, so the text alone would show for a moment - the
+	   link line where the card belongs, then the jump when the card replaces it. */
+	async renderBody(body: string, content: HTMLElement, sourcePath: string, owner: Component): Promise<void> {
+		const staging = this.hasCachedPreview(body) ? createDiv() : content;
+		await MarkdownRenderer.render(this.plugin.app, body, staging, sourcePath, owner);
+		if (staging !== content) content.append(...Array.from(staging.childNodes));
+		await this.decorate(content, body, owner);
+	}
+
+	/* Called with each rendered message body; `owner` is the block's render child. Resolves
+	   once the cards are in and their images decoded (or after a short wait at most), so a
+	   caller holding the block's height can release it without the cards popping in after. */
+	async decorate(content: HTMLElement, body: string, owner: Component): Promise<void> {
 		const urls = findPreviewUrls(body);
 		if (urls.length === 0) {
 			this.slots.delete(content);
@@ -49,10 +65,25 @@ export class LinkPreviews {
 		});
 
 		if (!this.enabled) return;
-		void this.paint(content).then(() => {
-			if (!this.plugin.settings.autoFetchLinkPreviews) return;
+		const images = await this.paint(content);
+
+		if (this.plugin.settings.autoFetchLinkPreviews) {
 			const missing = urls.filter(url => !this.cache.get(url));
 			if (missing.length > 0) void this.fetch(missing);
+		}
+
+		await Promise.race([
+			Promise.all(images.map(image => image.decode().catch(() => undefined))),
+			new Promise(resolve => window.setTimeout(resolve, MAX_IMAGE_WAIT_MS)),
+		]);
+	}
+
+	// whether a card would be painted right away; false until the cache has been read once
+	private hasCachedPreview(body: string): boolean {
+		if (!this.enabled) return false;
+		return findPreviewUrls(body).some(url => {
+			const entry = this.cache.get(url);
+			return !!entry && !entry.failed;
 		});
 	}
 
@@ -134,14 +165,14 @@ export class LinkPreviews {
 	   URL right after the block its link sits in (or at the end, when the link isn't found in
 	   the rendered markdown). Everything after the cache load is synchronous, so two paints
 	   of the same slot can't interleave. */
-	private async paint(content: HTMLElement) {
+	private async paint(content: HTMLElement): Promise<HTMLImageElement[]> {
 		await this.cache.load();
 
 		content.querySelectorAll(`:scope > .${CARD_CLASS}`).forEach(card => card.remove());
 		content.querySelectorAll(`:scope > .${HIDDEN_SOURCE_CLASS}`).forEach(el => el.removeClass(HIDDEN_SOURCE_CLASS));
 
 		const urls = this.slots.get(content);
-		if (!urls || !this.enabled) return;
+		if (!urls || !this.enabled) return [];
 
 		const anchors = Array.from(content.querySelectorAll<HTMLAnchorElement>("a.external-link"));
 		const lastCardAfter = new Map<Element, Element>();
@@ -151,7 +182,8 @@ export class LinkPreviews {
 			const entry = this.cache.get(url);
 			if (!entry || entry.failed) continue;
 
-			const card = createPreviewCard(url, entry, this.cache.imageSrc(entry));
+			const card = createPreviewCard(url, entry, this.cache.imageSrc(entry),
+				(width, height) => this.cache.setImageSize(url, width, height));
 			const anchor = anchors.find(a => sameUrl(a.getAttribute("href"), url));
 			const block = anchor ? topLevelBlock(content, anchor) : null;
 
@@ -167,6 +199,8 @@ export class LinkPreviews {
 		for (const block of lastCardAfter.keys()) {
 			if (block.tagName === "P" && onlyLinks(block, previewed)) block.addClass(HIDDEN_SOURCE_CLASS);
 		}
+
+		return Array.from(content.querySelectorAll<HTMLImageElement>(`:scope > .${CARD_CLASS} img`));
 	}
 }
 

@@ -1,4 +1,4 @@
-import { MarkdownRenderer, MarkdownRenderChild, MarkdownPostProcessorContext, setIcon, Notice, TFile, MarkdownView, Scope } from "obsidian";
+import { MarkdownRenderChild, MarkdownPostProcessorContext, setIcon, Notice, TFile, MarkdownView, Scope } from "obsidian";
 import { ConfirmDeleteModal } from "./modals";
 import { MessageEntry, CreateHTMLParams, CreateMenuParams } from "./types";
 import { scrollDocument, isValidTimestamp, clampBackticks, copyText, TIMESTAMP_PLACEHOLDER } from "./util";
@@ -949,14 +949,7 @@ function createMessageActionsMenu({
 					const renderChild = new MarkdownRenderChild(content);
 					ctx.addChild(renderChild);
 
-					await MarkdownRenderer.render(
-						app,
-						newContent,
-						content,
-						filePath,
-						renderChild
-					);
-					plugin.linkPreviews.decorate(content, newContent, renderChild);
+					await plugin.linkPreviews.renderBody(newContent, content, filePath, renderChild);
 
 					plugin.clearActiveEditor({ container: editorWrapper });
 				})();
